@@ -11,7 +11,9 @@ Akun demo: `demo@babari.id` / `demo123`
 
 ## Menjalankan di komputer sendiri
 
-Butuh Python 3.12 dan Node.js 22.
+**Windows:** klik dua kali `jalankan-windows.bat`. File ini memasang yang dibutuhkan, lalu membuka http://localhost:5173.
+
+**Cara manual** (butuh Python 3.12 dan Node.js 22):
 
 ```bash
 # Terminal 1: backend
