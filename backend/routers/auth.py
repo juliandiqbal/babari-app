@@ -126,6 +126,9 @@ def login(
     auth_rate_limiter.check(
         f"login:{ip}:{normalized_email}", max_requests=10, window_seconds=60
     )
+    # Independent of the IP, which a caller can fake through X-Forwarded-For.
+    account_key = f"login-account:{normalized_email}"
+    auth_rate_limiter.check(account_key, max_requests=20, window_seconds=300)
 
     user = db.query(User).filter(User.email == normalized_email).first()
     if user is None or not verify_password(payload.password, user.password_hash):
@@ -133,6 +136,7 @@ def login(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Email atau password salah.",
         )
+    auth_rate_limiter.forget(account_key)
 
     token = create_access_token(user)
     return AuthResponse(
@@ -175,6 +179,11 @@ def update_qris_image(
     db: Session = Depends(get_db),
 ) -> UserResponse:
     """Save or clear the merchant static QRIS image (data URL or HTTPS URL)."""
+    if current_user.email.strip().lower() == DEMO_EMAIL:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="QRIS akun demo tidak dapat diubah. Daftar akun sendiri untuk memasang QRIS toko.",
+        )
     raw = (payload.qris_image_url or "").strip()
     if raw and not (
         raw.startswith("data:image/png;base64,")
@@ -287,6 +296,14 @@ def forgot_password(
             detail="Akun demo tidak mendukung reset password. Gunakan demo123.",
         )
 
+    if not settings.allow_dev_reset_token:
+        # No email delivery exists yet, so a code could only reach the person asking,
+        # who may not own the account. Same answer for every email.
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Reset password lewat email belum tersedia. Hubungi pengelola babari.",
+        )
+
     user = db.query(User).filter(User.email == normalized_email).first()
     generic_msg = (
         "Jika email terdaftar, kode reset password telah dibuat dan berlaku 15 menit."
@@ -322,11 +339,9 @@ def forgot_password(
         message=(
             "Kode reset password siap digunakan (mode lokal). "
             "Masukkan kode di bawah bersama password baru."
-            if settings.allow_dev_reset_token
-            else generic_msg
         ),
         expires_in_minutes=RESET_TOKEN_EXPIRE_MINUTES,
-        dev_reset_code=raw_code if settings.allow_dev_reset_token else None,
+        dev_reset_code=raw_code,
     )
 
 

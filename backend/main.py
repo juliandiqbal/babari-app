@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -10,12 +11,13 @@ BACKEND_DIR = Path(__file__).resolve().parent
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import inspect, text
 
 from config import settings
 from database import Base, SessionLocal, engine
+from frontend_static import mount_frontend
 from routers.agent import router as agent_router
 from routers.approvals import router as approvals_router
 from routers.auth import router as auth_router
@@ -24,6 +26,10 @@ from routers.ingest import router as ingest_router
 from routers.orders import router as orders_router
 from routers.simulate import router as simulate_router
 from seed import seed_demo_data
+
+
+logger = logging.getLogger("uvicorn.error")
+FRONTEND_DIST = BACKEND_DIR.parent / "frontend" / "dist"
 
 
 def _ensure_lightweight_migrations() -> None:
@@ -69,6 +75,10 @@ def _ensure_lightweight_migrations() -> None:
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     """Initialize SQLite tables, apply lightweight migrations, and seed demo data on startup."""
+    if settings.is_production and settings.database_url.startswith("sqlite"):
+        logger.warning(
+            "DATABASE_URL belum diisi: data disimpan di SQLite dan bisa hilang saat server restart."
+        )
     Base.metadata.create_all(bind=engine)
     _ensure_lightweight_migrations()
     db = SessionLocal()
@@ -94,6 +104,17 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    """Stop browsers from guessing file types or framing the app on another site."""
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    return response
+
+
 app.include_router(auth_router)
 app.include_router(dashboard_router)
 app.include_router(orders_router)
@@ -103,17 +124,19 @@ app.include_router(agent_router)
 app.include_router(approvals_router)
 
 
-@app.get("/", tags=["Health"])
-def root() -> dict[str, str]:
-    """Root service info endpoint."""
-    return {
-        "service": "babari API",
-        "tagline": "Connecting Value. Creating More.",
-        "status": "running",
-    }
-
-
 @app.get("/api/health", tags=["Health"])
 def health_check() -> dict[str, str]:
     """Health check endpoint."""
     return {"status": "ok"}
+
+
+# Last, because the web app answers every path the API did not claim.
+if not mount_frontend(app, FRONTEND_DIST):
+    @app.get("/", tags=["Health"])
+    def root() -> dict[str, str]:
+        """Root service info endpoint."""
+        return {
+            "service": "babari API",
+            "tagline": "Connecting Value. Creating More.",
+            "status": "running",
+        }

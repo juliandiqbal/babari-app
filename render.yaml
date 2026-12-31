@@ -1,0 +1,16 @@
+# Render membaca file ini saat kamu memilih New > Blueprint.
+services:
+  - type: web
+    name: babari
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /api/health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: JWT_SECRET
+        generateValue: true
+      # Render akan meminta isinya: tempel alamat database dari Neon.
+      - key: DATABASE_URL
+        sync: false
