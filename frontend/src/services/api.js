@@ -1,5 +1,6 @@
 const API_BASE_URL =
-  import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000';
+  // Production builds are served by the backend itself, so requests stay on the same address.
+  import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://127.0.0.1:8000' : '');
 
 const TOKEN_KEY = 'babari_token';
 const USER_KEY = 'babari_user';

@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
-from auth import get_current_user
+from auth import auth_rate_limiter, get_current_user
 from database import get_db
 from models import User
 from schemas import AgentRunRequest, AgentRunResponse, AgentTraceOut
@@ -24,6 +24,8 @@ def run_agent(
     Run the Gemini Function Calling agent (read-only audit + simulation)
     and pause at a PENDING_APPROVAL Human-in-the-Loop checkpoint.
     """
+    # Each run can spend Gemini quota.
+    auth_rate_limiter.check(f"agent:{current_user.id}", max_requests=10, window_seconds=300)
     req = payload or AgentRunRequest()
     return run_agent_orchestration(
         db=db,

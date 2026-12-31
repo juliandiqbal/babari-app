@@ -47,28 +47,30 @@ def send_rfq_message(
 
         try:
             body = resp.json()
-        except Exception:
-            body = {"raw_text": resp.text}
+        except ValueError:
+            body = {}
 
         is_ok = resp.status_code == 200 and bool(body.get("ok", False))
+        # Every store owner can read this result in the audit log, so pass on only
+        # safe fields: the raw reply names the private chat that receives messages.
         result: dict[str, Any] = {
             "ok": is_ok,
             "status_code": resp.status_code,
             "fallback": not is_ok,
-            "chat_id": chat_id,
-            "response": body,
         }
-        if is_ok and isinstance(body.get("result"), dict):
-            result["message_id"] = body["result"].get("message_id")
-            result["bot_username"] = (
-                (body["result"].get("from") or {}).get("username")
-            )
+        if is_ok:
+            sent = body.get("result") or {}
+            result["message_id"] = sent.get("message_id")
+            result["bot_username"] = (sent.get("from") or {}).get("username")
+            result["response"] = {"result": {"text": text}}
+        else:
+            result["error"] = f"Telegram menolak pesan: {body.get('description', 'tanpa keterangan')}"
         return result
-    except Exception as exc:
+    except httpx.HTTPError as exc:
+        # The exception text can contain the request URL, which holds the bot token.
         return {
             "ok": False,
             "status_code": 0,
             "fallback": True,
-            "chat_id": chat_id,
-            "error": f"{type(exc).__name__}: {exc}",
+            "error": f"Telegram tidak dapat dihubungi ({type(exc).__name__}).",
         }

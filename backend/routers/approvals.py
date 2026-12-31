@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import logging
 from datetime import datetime, timezone
 from typing import Any
 
@@ -28,6 +29,7 @@ from services.agent_orchestrator import serialize_pending_approval
 from services.margin_engine import calculate_sku_margin, evaluate_sku
 from services.telegram_service import send_rfq_message
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["Approval Gate & Audit Logs"])
 
 
@@ -271,7 +273,7 @@ def approve_and_execute(
         if req.rfq_message is not None:
             approval.rfq_message = req.rfq_message.strip()
 
-        approver = (req.approver_name or f"{current_user.name} ({current_user.store_name})").strip()
+        approver = (req.approver_name or f"{current_user.name} ({current_user.store_name})").strip()[:120]
         now = datetime.now(timezone.utc)
         touched_skus: dict[int, SKU] = {}
 
@@ -319,7 +321,7 @@ def approve_and_execute(
             audit_price = AuditLog(
                 user_id=current_user.id,
                 tool_name="update_storefront_pricing",
-                trigger_source=f"Margin {codes_str} < {current_user.min_margin_pct:g}%",
+                trigger_source=f"Margin {codes_str} < {current_user.min_margin_pct:g}%"[:255],
                 approver_name=approver,
                 financial_impact_idr=float(proposed.get("monthly_repricing_lift_idr", 0.0)),
                 status="EXECUTED",
@@ -338,7 +340,7 @@ def approve_and_execute(
             audit_bundle = AuditLog(
                 user_id=current_user.id,
                 tool_name="create_deadstock_bundle",
-                trigger_source=f"Dead-Stock {bundle_names} > {current_user.deadstock_days} Hari",
+                trigger_source=f"Dead-Stock {bundle_names} > {current_user.deadstock_days} Hari"[:255],
                 approver_name=approver,
                 financial_impact_idr=float(proposed.get("bundle_cashflow_unlock_idr", 0.0)),
                 status="EXECUTED",
@@ -387,6 +389,7 @@ def approve_and_execute(
     except HTTPException:
         raise
     except Exception as exc:
+        logger.exception("Approval %s gagal dieksekusi", approval_id)
         db.rollback()
         # Restore state lock to PENDING_APPROVAL if execution aborted unexpectedly
         db.query(PendingApproval).filter(
@@ -397,7 +400,7 @@ def approve_and_execute(
         db.commit()
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Gagal mengeksekusi approval: {exc}",
+            detail="Gagal mengeksekusi approval. Coba lagi.",
         ) from exc
 
 
@@ -447,7 +450,7 @@ def reject_approval(
     assert approval is not None
 
     req = payload or ApprovalRejectRequest()
-    approver = (req.approver_name or f"{current_user.name} ({current_user.store_name})").strip()
+    approver = (req.approver_name or f"{current_user.name} ({current_user.store_name})").strip()[:120]
     audit_reject = AuditLog(
         user_id=current_user.id,
         tool_name="approval_gate_reject",

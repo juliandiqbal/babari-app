@@ -15,7 +15,12 @@ connect_args = (
     else {}
 )
 
-engine = create_engine(settings.database_url, connect_args=connect_args)
+engine = create_engine(
+    settings.database_url,
+    connect_args=connect_args,
+    # Hosted Postgres closes idle connections; check them before reuse.
+    pool_pre_ping=True,
+)
 
 if settings.database_url.startswith("sqlite"):
     @event.listens_for(engine, "connect")
